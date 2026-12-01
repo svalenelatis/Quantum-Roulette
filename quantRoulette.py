@@ -5,6 +5,7 @@ import random
 import os
 
 import pygame
+from pygame.draw import line
 
 import random_module
 
@@ -25,9 +26,14 @@ WHEEL_ORDER = (
     10, 5, 24, 16, 33, 1, 20, 14, 31, 9, 22, 18, 29, 7, 28, 12, 35, 3, 26,
 )
 POCKET_ANGLE = 2 * math.pi / len(WHEEL_ORDER)
-WHEEL_RADIUS = 160
-WHEEL_CENTER = (WIDTH // 2, 300)
-PANEL_RECT = pygame.Rect(40, WHEEL_CENTER[1] - 95, 260, 190)  
+WHEEL_RADIUS = 215
+WHEEL_CENTER = (WIDTH // 2, 405)
+SIDE_WIDTH = 230
+PANEL_RECT = pygame.Rect(30, WHEEL_CENTER[1] - 120, SIDE_WIDTH, 240)
+CONTROLS_X = WIDTH - 30 - SIDE_WIDTH        
+BUTTON_H = 38
+ROW_STEP = 54                               
+COL_W = (SIDE_WIDTH - 10) // 2    
 
 WHITE = (240, 244, 241)
 MUTED = (174, 191, 186)
@@ -42,7 +48,9 @@ FELT_EDGE = (8, 42, 28)
 ASSET_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
 
 
-
+def column_rect(column: int, row: int, top: int = 215) -> pygame.Rect:
+    x = CONTROLS_X + column * (COL_W + 10)
+    return pygame.Rect(x, top + row * ROW_STEP, COL_W, BUTTON_H)
 
 
 def load_font(filename: str, size: int) -> pygame.font.Font:
@@ -181,7 +189,10 @@ def draw_wheel(
         caption_text = fonts["small"].render("SPINNING", True, MUTED)
         surface.blit(caption_text, caption_text.get_rect(center=(center_x, center_y)))
     else:
-        result_text = fonts["result"].render(str(number), True, number_color(number))
+        badge_radius = round(WHEEL_RADIUS * 0.32)   # about 69px, fits inside the inner circle
+        pygame.draw.circle(surface, number_color(number), center, badge_radius)
+        pygame.draw.circle(surface, GOLD, center, badge_radius, width=2)
+        result_text = fonts["result"].render(str(number), True, WHITE)
         surface.blit(result_text, result_text.get_rect(center=(center_x, center_y + 4)))
 
     draw_pointer(surface, center)
@@ -205,7 +216,7 @@ def draw_quantum_panel(
         y += img.get_height() + gap
 
     line("QUANTUM RNG", "body", GOLD, gap=4)
-    line(f"Circuit: {rng.size} qubits -> H -> measure", "small", MUTED, gap=14)
+    line(f"{rng.size} qubits → H → measure", "small", MUTED, gap=14)
 
     if info is None:
         line("Spin to draw quantum bits", "small", MUTED, gap=14)
@@ -268,14 +279,14 @@ def main() -> None:
 
     chip_keys = list(CHIP_VALUES) + ["ALL"]
     chip_buttons = {
-        key: pygame.Rect(168 + index * 138, 502, 112, 42)
+        key: column_rect(0, index)
         for index, key in enumerate(chip_keys)
     }
     bet_buttons = {
-        bet: pygame.Rect(55 + index * 150, 580, 132, 44)
+        bet: column_rect(1, index)
         for index, bet in enumerate(BET_OPTIONS)
     }
-    spin_button = pygame.Rect(410, 644, 180, 54)
+    spin_button = pygame.Rect(CONTROLS_X, 552, SIDE_WIDTH, 60)
 
     running = True
     while running:
@@ -371,9 +382,9 @@ def main() -> None:
         draw_wheel(screen, WHEEL_CENTER, wheel_angle, result, spinning, fonts)
 
         draw_quantum_panel(screen, PANEL_RECT, quantum_info, rand, fonts)
-
-        chip_heading = fonts["small"].render("CHOOSE CHIP", True, MUTED)
-        screen.blit(chip_heading, chip_heading.get_rect(center=(WIDTH // 2, 488)))
+        
+        chip_heading = fonts["small"].render("CHIP", True, MUTED)
+        screen.blit(chip_heading, chip_heading.get_rect(center=(CONTROLS_X + COL_W // 2, 200)))
         for key, rect in chip_buttons.items():
             if key == "ALL":
                 label = "ALL IN"
@@ -392,8 +403,8 @@ def main() -> None:
                 enabled=can_afford and not spinning and not game_over,
             )
 
-        bet_heading = fonts["small"].render("CHOOSE BET (PAYS 1:1)", True, MUTED)
-        screen.blit(bet_heading, bet_heading.get_rect(center=(WIDTH // 2, 566)))
+        bet_heading = fonts["small"].render("BET (PAYS 1:1)", True, MUTED)
+        screen.blit(bet_heading, bet_heading.get_rect(center=(CONTROLS_X + COL_W + 10 + COL_W // 2, 200)))
         for bet, rect in bet_buttons.items():
             draw_button(
                 screen,
