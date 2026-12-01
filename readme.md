@@ -12,10 +12,25 @@ Lastly, we pump the values into a quickly designed roulette Pygame, found in qua
 
 To play Quantum Roulette, make sure your python environment has qiskit and pygame installed on it- check requirements.txt for the right pygame version. Then, bet away with truly random (sort of) outcomes!
 
-TODO for this project
+# Uses
+
+To setup access to the IBM backend, sign up for an account on the IBM Quantum Cloud, then run
+
+```
+from qiskit_ibm_runtime import QiskitRuntimeService
+
+QiskitRuntimeService.save_account(
+    # For `token`, use the 44-character API_KEY you created
+    # and saved from the IBM Quantum Platform Home dashboard
+    token="API-Key",
+    instance="CRN", # Optional
+)
+```
+Then, your commands to the IBM backend will be authorized. Generating a bank can take a while!
+
+When declaring the QuantumRNG class, set the 'sim' parameter to True to run on a simulated version, which will go faster and not take QPU resources.
+Set the 'sim' parameter to False to actually ping the IBM backend based on availability.
+
+## TODO for this project
 Adding async bank retrieval, for when connected to a real IBM quantum backend
-Needs to connect to the actual IBM backend
-Measurements to prove actual uniformity of distribution against Mersenne Twister approach
-Better roulette game
-Better graphics
-Quantum Log In into IBM backend
+
