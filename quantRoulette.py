@@ -1,4 +1,8 @@
+from __future__ import annotations
+
 import math
+import random
+import os
 
 import pygame
 
@@ -8,7 +12,8 @@ import random_module
 WIDTH = 1000
 HEIGHT = 720
 STARTING_MONEY = 100
-SPIN_DURATION_MS = 2600
+SPIN_DURATION_MS = 4000
+EXTRA_TURNS = 4
 CHIP_VALUES = (1, 5, 10, 25)
 BET_OPTIONS = ("Red", "Black", "Odd", "Even", "1-18", "19-36")
 RED_NUMBERS = {
@@ -19,14 +24,57 @@ WHEEL_ORDER = (
     0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23,
     10, 5, 24, 16, 33, 1, 20, 14, 31, 9, 22, 18, 29, 7, 28, 12, 35, 3, 26,
 )
+POCKET_ANGLE = 2 * math.pi / len(WHEEL_ORDER)
+WHEEL_RADIUS = 160
+WHEEL_CENTER = (WIDTH // 2, 300)
+PANEL_RECT = pygame.Rect(40, WHEEL_CENTER[1] - 95, 260, 190)  
 
-BACKGROUND = (16, 28, 29)
 WHITE = (240, 244, 241)
 MUTED = (174, 191, 186)
 GREEN = (22, 123, 75)
 RED = (177, 52, 62)
 BLACK = (42, 49, 53)
 DISABLED = (65, 75, 76)
+GOLD = (211, 187, 111)
+FELT_CENTER = (30, 110, 70)
+FELT_EDGE = (8, 42, 28)
+
+ASSET_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
+
+
+
+
+
+def load_font(filename: str, size: int) -> pygame.font.Font:
+    try:
+        return pygame.font.Font(os.path.join(ASSET_DIR, filename), size)
+    except OSError:
+        print(f"Couldn't load {filename}, falling back to default font")
+        return pygame.font.SysFont(None, size)
+
+
+def make_felt(width: int, height: int) -> pygame.Surface:
+    #felt texture
+    felt = pygame.Surface((width, height))
+    felt.fill(FELT_EDGE)
+    cx, cy = width // 2, height // 2
+    max_r = int(math.hypot(cx, cy))
+
+    # Gradient
+    for r in range(max_r, 0, -2):
+        t = r / max_r  # 1.0 at the edge, 0.0 at the center
+        color = tuple(round(c + (e - c) * t) for c, e in zip(FELT_CENTER, FELT_EDGE))
+        pygame.draw.circle(felt, color, (cx, cy), r)
+
+    # Texture
+    rng = random.Random(7)  
+    for _ in range(width * height // 12):
+        x, y = rng.randrange(width), rng.randrange(height)
+        r_, g, b = felt.get_at((x, y))[:3]
+        d = rng.randint(-8, 8)
+        felt.set_at((x, y), tuple(max(0, min(255, v + d)) for v in (r_, g, b)))
+
+    return felt.convert()
 
 
 def number_color(number: int) -> tuple[int, int, int]:
@@ -51,6 +99,17 @@ def is_winning_bet(bet: str, number: int) -> bool:
     return False
 
 
+def landing_angle(number: int, current_angle: float, turns: int = EXTRA_TURNS) -> float:
+    # Wheel angle that puts `number`'s pocket centered under the top pointer.
+    index = WHEEL_ORDER.index(number)
+    base = -(index + 0.5) * POCKET_ANGLE
+    offset = (base - current_angle) % (2 * math.pi)
+    return current_angle + turns * 2 * math.pi + offset
+
+def ease_out_cubic(t: float) -> float:
+    return 1 - (1 - t) ** 3
+
+
 def draw_button(
     surface: pygame.Surface,
     rect: pygame.Rect,
@@ -68,6 +127,18 @@ def draw_button(
     surface.blit(text, text.get_rect(center=rect.center))
 
 
+def draw_pointer(surface: pygame.Surface, center: tuple[int, int]) -> None:
+    center_x, center_y = center
+    top = center_y - WHEEL_RADIUS
+    points = [
+        (center_x - 11, top - 14),  
+        (center_x + 11, top - 14),  
+        (center_x, top + 10),       
+    ]
+    pygame.draw.polygon(surface, GOLD, points)
+    pygame.draw.polygon(surface, (90, 72, 30), points, width=2)
+
+
 def draw_wheel(
     surface: pygame.Surface,
     center: tuple[int, int],
@@ -77,13 +148,13 @@ def draw_wheel(
     fonts: dict[str, pygame.font.Font],
 ) -> None:
     center_x, center_y = center
-    outer_radius = 174
-    label_radius = 139
-    pocket_angle = 2 * math.pi / len(WHEEL_ORDER)
+    outer_radius = WHEEL_RADIUS
+    label_radius = round(WHEEL_RADIUS * 0.8)  
+    inner_radius = round(WHEEL_RADIUS * 0.55)  
 
     for index, value in enumerate(WHEEL_ORDER):
-        start = angle + index * pocket_angle - math.pi / 2
-        end = start + pocket_angle
+        start = angle + index * POCKET_ANGLE - math.pi / 2
+        end = start + POCKET_ANGLE
         points = [center]
         for step in range(5):
             position = start + (end - start) * step / 4
@@ -101,97 +172,179 @@ def draw_wheel(
         label = fonts["pocket"].render(str(value), True, WHITE)
         surface.blit(label, label.get_rect(center=label_position))
 
-    pygame.draw.circle(surface, (211, 187, 111), center, outer_radius, width=3)
-    pygame.draw.circle(surface, (18, 50, 39), center, 96)
-    pygame.draw.circle(surface, (211, 187, 111), center, 96, width=2)
+    pygame.draw.circle(surface, GOLD, center, outer_radius, width=3)
+    pygame.draw.circle(surface, (18, 50, 39), center, inner_radius)
+    pygame.draw.circle(surface, GOLD, center, inner_radius, width=2)
 
-    result_text = fonts["result"].render(str(number), True, number_color(number))
-    surface.blit(result_text, result_text.get_rect(center=(center_x, center_y - 10)))
-    caption = "SPINNING" if spinning else "LAST NUMBER"
-    caption_text = fonts["small"].render(caption, True, MUTED)
-    surface.blit(caption_text, caption_text.get_rect(center=(center_x, center_y + 43)))
+
+    if spinning:
+        caption_text = fonts["small"].render("SPINNING", True, MUTED)
+        surface.blit(caption_text, caption_text.get_rect(center=(center_x, center_y)))
+    else:
+        result_text = fonts["result"].render(str(number), True, number_color(number))
+        surface.blit(result_text, result_text.get_rect(center=(center_x, center_y + 4)))
+
+    draw_pointer(surface, center)
+
+def draw_quantum_panel(
+    surface: pygame.Surface,
+    rect: pygame.Rect,
+    info: dict | None,
+    rng,
+    fonts: dict[str, pygame.font.Font],
+) -> None:
+    pygame.draw.rect(surface, (20, 40, 40), rect, border_radius=10)
+    pygame.draw.rect(surface, GOLD, rect, width=2, border_radius=10)
+    x = rect.x + 18
+    y = rect.y + 16
+
+    def line(text: str, font: str, color=WHITE, gap: int = 6) -> None:
+        nonlocal y
+        img = fonts[font].render(text, True, color)
+        surface.blit(img, (x, y))
+        y += img.get_height() + gap
+
+    line("QUANTUM RNG", "body", GOLD, gap=4)
+    line(f"Circuit: {rng.size} qubits -> H -> measure", "small", MUTED, gap=14)
+
+    if info is None:
+        line("Spin to draw quantum bits", "small", MUTED, gap=14)
+    else:
+        bits = "".join(info["bits"])
+        if len(bits) > 20:
+            bits = bits[:19] + "..."
+        line("Last spin bits", "small", MUTED, gap=2)
+        line(bits, "mono", WHITE, gap=2)
+        line(f"-> {info['result']}   ({len(info['bits'])} bits used)", "small", WHITE, gap=14)
+
+    bank_left = info["bank"] if info else len(rng.bank)
+    line(f"Bank: {bank_left} / {rng.size} bits", "small", WHITE, gap=4)
+    bar = pygame.Rect(x, y, rect.width - 36, 10)
+    pygame.draw.rect(surface, (38, 57, 57), bar, border_radius=5)
+    fill = bar.copy()
+    fill.width = round(bar.width * bank_left / rng.size)
+    if fill.width > 0:
+        pygame.draw.rect(surface, GOLD, fill, border_radius=5)
+    y += bar.height + 12
+
+    circuits = info["circuits"] if info else rng.banks_generated
+    line(f"Circuits run: {circuits}", "small", WHITE)
+
+
+
 
 
 def main() -> None:
     pygame.init()
     screen = pygame.display.set_mode((WIDTH, HEIGHT))
+    felt = make_felt(WIDTH, HEIGHT)
     pygame.display.set_caption("Roulette")
     clock = pygame.time.Clock()
     rand = random_module.QuantumRNG(100, True)
     fonts = {
-        "title": pygame.font.SysFont(None, 42),
-        "body": pygame.font.SysFont(None, 27),
-        "small": pygame.font.SysFont(None, 20),
-        "button": pygame.font.SysFont(None, 24),
-        "pocket": pygame.font.SysFont(None, 16),
-        "result": pygame.font.SysFont(None, 68),
+        "title": load_font("Cinzel-Bold.ttf", 34),
+        "result": load_font("Cinzel-Bold.ttf", 52),
+        "body": load_font("Inter-SemiBold.ttf", 21),
+        "button": load_font("Inter-SemiBold.ttf", 17),
+        "small": load_font("Inter-Regular.ttf", 14),
+        "pocket": load_font("Inter-SemiBold.ttf", 11),
+        "mono": load_font("JetBrainsMono-Regular.ttf", 15),
     }
 
     balance = STARTING_MONEY
     stake = 10
+    all_in = False
     selected_bet: str | None = None
     result = 0
+    pending_result = 0
     message = "Choose a chip and a bet, then spin."
     spinning = False
     game_over = False
     spin_started = 0
-    wheel_angle = 0.0
-    animation_number = 0
-    animation_timer = 0
+    wheel_angle = landing_angle(0, 0.0, turns=0)
+    start_angle = wheel_angle
+    target_angle = wheel_angle
+    quantum_info = None
 
+    chip_keys = list(CHIP_VALUES) + ["ALL"]
     chip_buttons = {
-        value: pygame.Rect(228 + index * 138, 493, 112, 42)
-        for index, value in enumerate(CHIP_VALUES)
+        key: pygame.Rect(168 + index * 138, 502, 112, 42)
+        for index, key in enumerate(chip_keys)
     }
     bet_buttons = {
-        bet: pygame.Rect(55 + index * 150, 550, 132, 44)
+        bet: pygame.Rect(55 + index * 150, 580, 132, 44)
         for index, bet in enumerate(BET_OPTIONS)
     }
-    spin_button = pygame.Rect(410, 620, 180, 54)
+    spin_button = pygame.Rect(410, 644, 180, 54)
 
     running = True
     while running:
-        delta_ms = clock.tick(60)
+        clock.tick(60)
         now = pygame.time.get_ticks()
 
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 running = False
             elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                if game_over and spin_button.collidepoint(event.pos):
+                    balance = STARTING_MONEY
+                    stake = 10
+                    all_in = False
+                    selected_bet = None
+                    game_over = False
+                    message = "New game! Choose a chip and a bet, then spin."
+                    continue
                 if spinning or game_over:
                     continue
-                for value, rect in chip_buttons.items():
-                    if rect.collidepoint(event.pos) and value <= balance:
-                        stake = value
-                        if selected_bet is not None:
-                            message = f"${stake} on {selected_bet}. Press Spin when ready."
+                for key, rect in chip_buttons.items():
+                    if not rect.collidepoint(event.pos):
+                        continue
+                    if key == "ALL":
+                        all_in = True
+                    elif key <= balance:
+                        all_in = False
+                        stake = key
+                    else:
                         break
+                    if selected_bet is not None:
+                        amount = "All in" if all_in else f"${stake}"
+                        message = f"{amount} on {selected_bet}. Press Spin when ready."
+                    break
                 for bet, rect in bet_buttons.items():
                     if rect.collidepoint(event.pos) and stake <= balance:
                         selected_bet = bet
-                        message = f"${stake} on {bet}. Press Spin when ready."
+                        amount = "All in" if all_in else f"${stake}"
+                        message = f"{amount} on {bet}. Press Spin when ready."
                         break
                 if spin_button.collidepoint(event.pos):
+                    if all_in:
+                        stake = balance
                     if selected_bet is None:
                         message = "Choose a bet before spinning."
                     elif stake > balance:
                         message = "Choose a chip you can afford."
                     else:
                         balance -= stake
+                        pending_result = rand.random(0, 36)
+                        start_angle = wheel_angle
+                        target_angle = landing_angle(pending_result, wheel_angle)
                         spinning = True
-                        spin_started = now
-                        animation_timer = now
+                        spin_started = pygame.time.get_ticks()  # after any bank refill
                         message = "The wheel is spinning..."
 
         if spinning:
-            wheel_angle += delta_ms / 1000 * 5.5
-            if now - animation_timer >= 75:
-                animation_number = (animation_number + 7) % 37
-                result = animation_number
-                animation_timer = now
+            t = min((now - spin_started) / SPIN_DURATION_MS, 1.0)
+            wheel_angle = start_angle + (target_angle - start_angle) * ease_out_cubic(t)
 
-            if now - spin_started >= SPIN_DURATION_MS:
-                result = rand.random(0, 36)
+            if t >= 1.0:
+                wheel_angle = target_angle % (2 * math.pi)
+                result = pending_result
+                quantum_info = {
+                    "bits": list(rand.last_bits),
+                    "result": result,
+                    "bank": len(rand.bank),
+                    "circuits": rand.banks_generated,
+                }
                 spinning = False
                 if is_winning_bet(selected_bet or "", result):
                     balance += stake * 2
@@ -200,39 +353,47 @@ def main() -> None:
                     message = f"{result} - You lost ${stake}. Place your next bet."
                     if balance == 0:
                         game_over = True
-                        message = f"{result} - No money left. Game over."
-                selected_bet = None
+                        message = f"{result} - No money left. Game over. Play again?"
                 affordable_chips = [value for value in CHIP_VALUES if value <= balance]
+                if not all_in and affordable_chips and stake > balance:
+                    stake = max(affordable_chips)
                 if affordable_chips and stake > balance:
                     stake = max(affordable_chips)
 
-        screen.fill(BACKGROUND)
+        screen.blit(felt, (0, 0))
         title = fonts["title"].render("ROULETTE", True, WHITE)
         screen.blit(title, title.get_rect(center=(WIDTH // 2, 34)))
         balance_text = fonts["body"].render(f"Money: ${balance}", True, WHITE)
         screen.blit(balance_text, balance_text.get_rect(center=(WIDTH // 2, 78)))
         message_text = fonts["small"].render(message, True, MUTED)
-        screen.blit(message_text, message_text.get_rect(center=(WIDTH // 2, 112)))
+        screen.blit(message_text, message_text.get_rect(center=(WIDTH // 2, 106)))
 
-        draw_wheel(
-            screen, (WIDTH // 2, 294),
-            wheel_angle, result, spinning, fonts,
-        )
+        draw_wheel(screen, WHEEL_CENTER, wheel_angle, result, spinning, fonts)
+
+        draw_quantum_panel(screen, PANEL_RECT, quantum_info, rand, fonts)
 
         chip_heading = fonts["small"].render("CHOOSE CHIP", True, MUTED)
-        screen.blit(chip_heading, chip_heading.get_rect(center=(WIDTH // 2, 475)))
-        for value, rect in chip_buttons.items():
+        screen.blit(chip_heading, chip_heading.get_rect(center=(WIDTH // 2, 488)))
+        for key, rect in chip_buttons.items():
+            if key == "ALL":
+                label = "ALL IN"
+                is_selected = all_in
+                can_afford = balance > 0
+            else:
+                label = f"${key}"
+                is_selected = not all_in and stake == key
+                can_afford = key <= balance
             draw_button(
                 screen,
                 rect,
-                f"${value}",
+                label,
                 fonts["button"],
-                selected=stake == value,
-                enabled=value <= balance and not spinning and not game_over,
+                selected=is_selected,
+                enabled=can_afford and not spinning and not game_over,
             )
 
         bet_heading = fonts["small"].render("CHOOSE BET (PAYS 1:1)", True, MUTED)
-        screen.blit(bet_heading, bet_heading.get_rect(center=(WIDTH // 2, 532)))
+        screen.blit(bet_heading, bet_heading.get_rect(center=(WIDTH // 2, 566)))
         for bet, rect in bet_buttons.items():
             draw_button(
                 screen,
@@ -243,13 +404,19 @@ def main() -> None:
                 enabled=stake <= balance and not spinning and not game_over,
             )
 
+        if game_over:
+            spin_label = "PLAY AGAIN"
+        elif spinning:
+            spin_label = "SPINNING..."
+        else:
+            spin_label = "SPIN"
         draw_button(
             screen,
             spin_button,
-            "GAME OVER" if game_over else ("SPINNING..." if spinning else "SPIN"),
+            spin_label,
             fonts["button"],
-            selected=not spinning and not game_over,
-            enabled=selected_bet is not None and not spinning and not game_over,
+            selected=not spinning,
+            enabled=game_over or (selected_bet is not None and not spinning),
         )
         pygame.display.flip()
 

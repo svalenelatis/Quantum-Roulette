@@ -9,6 +9,8 @@ class QuantumRNG:
         self.bank = []
         self.sim = sim
         self.waiting = True
+        self.last_bits = []    # bits drawn from the bank during the most recent random() call
+        self.banks_generated = 0  # how many times a quantum circuit has been run to fill the bank
         self._refresh_bank()
 
     def _get_bit_string(self,amt):
@@ -32,6 +34,7 @@ class QuantumRNG:
         bstring = self._get_bit_string(delta)
         for b in bstring:
             self.bank.append(b)
+        self.banks_generated += 1
         self.waiting = False
 
 
@@ -40,6 +43,7 @@ class QuantumRNG:
         # i2 HAS to be a positive integer, and i1 has to be less than i2
         if i1 > i2:
             raise ValueError("Failed random draw. The first argument must be less than the second.")
+        self.last_bits = []
         v = 1
         c = 0
         #first, normalize range to 0
@@ -53,6 +57,7 @@ class QuantumRNG:
                 self._refresh_bank()
                 #print("New bank acquired: ",self.bank)
             b = self.bank.pop()
+            self.last_bits.append(b)
             #print("Drew a ",b)
             v = 2*v
             c = 2*c + int(b)
